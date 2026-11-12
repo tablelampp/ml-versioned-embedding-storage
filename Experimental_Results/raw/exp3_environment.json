@@ -1,0 +1,17 @@
+{
+  "cpu_count": 2,
+  "cpu_model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+  "id_space": 5000000,
+  "machine": "x86_64",
+  "mem_total_kb": 8214980,
+  "numpy": "2.5.3",
+  "platform": "Linux-6.18.44-fc-v378-x86_64-with-glibc2.39",
+  "python": "3.13.18",
+  "reps": 5,
+  "rows_per_user": 50,
+  "timestamp_utc": "2026-11-12T18:25:23Z",
+  "total_ids": 8000000,
+  "zstd": "1.5.5",
+  "zstd_level": 3,
+  "zstd_page_bytes": 1048576
+}
