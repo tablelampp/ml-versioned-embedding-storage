@@ -1,0 +1,14 @@
+light  keyframe every 1   : 13.00 bits per value on average (13.00 with ZSTD) | longest chain 1 reads 13.0 bits
+light  keyframe every 2   : 10.75 bits per value on average (10.33 with ZSTD) | longest chain 2 reads 22.0 bits
+light  keyframe every 4   : 9.59 bits per value on average (8.93 with ZSTD) | longest chain 4 reads 38.0 bits
+light  keyframe every 8   : 9.00 bits per value on average (8.20 with ZSTD) | longest chain 8 reads 70.0 bits
+light  keyframe every 16  : 8.77 bits per value on average (7.97 with ZSTD) | longest chain 16 reads 136.0 bits
+light  keyframe every None: 8.47 bits per value on average (7.63 with ZSTD) | longest chain 17 reads 144.0 bits
+medium keyframe every 1   : 13.01 bits per value on average (13.00 with ZSTD) | longest chain 1 reads 13.0 bits
+medium keyframe every 2   : 11.43 bits per value on average (11.43 with ZSTD) | longest chain 2 reads 23.0 bits
+medium keyframe every 4   : 10.63 bits per value on average (10.63 with ZSTD) | longest chain 4 reads 42.6 bits
+medium keyframe every 8   : 10.21 bits per value on average (10.21 with ZSTD) | longest chain 8 reads 80.6 bits
+medium keyframe every 16  : 10.04 bits per value on average (10.04 with ZSTD) | longest chain 16 reads 157.6 bits
+medium keyframe every None: 9.80 bits per value on average (9.80 with ZSTD) | longest chain 17 reads 166.6 bits
+wrote Experimental_Results/raw/exp5_version_chains.csv (12 rows)
+wrote Experimental_Results/raw/exp5_environment.json
