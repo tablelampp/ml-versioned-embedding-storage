@@ -1,0 +1,28 @@
+change 0.001 vs FP16: UQ 14.00 | DQ 4.00 | DQ+ZSTD 3.19 bits per value
+change 0.003 vs FP16: UQ 14.00 | DQ 6.00 | DQ+ZSTD 4.20 bits per value
+change 0.010 vs FP16: UQ 14.00 | DQ 7.08 | DQ+ZSTD 5.88 bits per value
+change 0.030 vs FP16: UQ 14.00 | DQ 9.00 | DQ+ZSTD 9.00 bits per value
+change 0.100 vs FP16: UQ 14.00 | DQ 11.00 | DQ+ZSTD 11.00 bits per value
+change 0.300 vs FP16: UQ 14.00 | DQ 12.00 | DQ+ZSTD 12.00 bits per value
+change 1.000 vs FP16: UQ 14.00 | DQ 14.00 | DQ+ZSTD 13.74 bits per value
+change 3.000 vs FP16: UQ 14.00 | DQ 14.00 | DQ+ZSTD 14.00 bits per value
+wrote Experimental_Results/raw/exp5_change_sweep.csv (120 rows)
+items replaced 0.000: DQ 7.05 bits (spread) / 7.05 (together); with ZSTD 5.88 / 5.88
+items replaced 0.001: DQ 11.40 bits (spread) / 7.11 (together); with ZSTD 6.86 / 5.90
+items replaced 0.010: DQ 14.00 bits (spread) / 7.19 (together); with ZSTD 7.58 / 5.98
+items replaced 0.100: DQ 14.01 bits (spread) / 7.86 (together); with ZSTD 8.49 / 6.74
+wrote Experimental_Results/raw/exp5_replaced_items.csv (120 rows)
+light  keyframe every 1   : 13.00 bits per value on average (13.00 with ZSTD) | longest chain 1 reads 13.0 bits
+light  keyframe every 2   : 10.75 bits per value on average (10.33 with ZSTD) | longest chain 2 reads 22.0 bits
+light  keyframe every 4   : 9.59 bits per value on average (8.93 with ZSTD) | longest chain 4 reads 38.0 bits
+light  keyframe every 8   : 9.00 bits per value on average (8.20 with ZSTD) | longest chain 8 reads 70.0 bits
+light  keyframe every 16  : 8.77 bits per value on average (7.97 with ZSTD) | longest chain 16 reads 136.0 bits
+light  keyframe every None: 8.47 bits per value on average (7.63 with ZSTD) | longest chain 17 reads 144.0 bits
+medium keyframe every 1   : 13.01 bits per value on average (13.00 with ZSTD) | longest chain 1 reads 13.0 bits
+medium keyframe every 2   : 11.43 bits per value on average (11.43 with ZSTD) | longest chain 2 reads 23.0 bits
+medium keyframe every 4   : 10.63 bits per value on average (10.63 with ZSTD) | longest chain 4 reads 42.6 bits
+medium keyframe every 8   : 10.21 bits per value on average (10.21 with ZSTD) | longest chain 8 reads 80.6 bits
+medium keyframe every 16  : 10.04 bits per value on average (10.04 with ZSTD) | longest chain 16 reads 157.6 bits
+medium keyframe every None: 9.80 bits per value on average (9.80 with ZSTD) | longest chain 17 reads 166.6 bits
+wrote Experimental_Results/raw/exp5_version_chains.csv (12 rows)
+wrote Experimental_Results/raw/exp5_environment.json

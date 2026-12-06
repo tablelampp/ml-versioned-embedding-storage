@@ -1,0 +1,2 @@
+exp4_flex_mean_saved_bits_per_tensor,exp4_flex_mean_saved_bits_weighted,exp4_flex_mean_stored_bits_weighted,exp4_flex_tensors_saving_zero,exp4_flex_models_within_1pct,exp4_flex_models_unchanged_accuracy,exp4_flex_models_changed_prediction,exp4_flex_max_acc_change_points,exp4_flex_mean_acc_change_points,exp4_flex_max_weight_deviation,exp4_full_models_changed_accuracy
+9.3,8.5,16.5,0.0,144 of 144,137 of 144,8,0.19,0.009,0.00062,0

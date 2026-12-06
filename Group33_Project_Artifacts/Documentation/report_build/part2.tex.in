@@ -1,0 +1,277 @@
+
+\section{Reproduction Results}\label{sec:repro}
+
+This section tests the published claims of Table~\ref{tab:claims}. Numbers in the text are reproduced unless they are named as published or as our own analysis. The Bullion experiments (Sections~\ref{sec:exp1} to~\ref{sec:exp3}) run on our own implementation and on generated data; Section~\ref{sec:bullionscope} discusses what that can and cannot confirm about the paper.
+
+\subsection{Experiment 1: In-place deletion (Bullion)}\label{sec:exp1}
+
+\textbf{Published claim (B1).} ``When deleting 2\% of rows within a file, data rewrite I/O costs can decrease by up to a factor of 50.''
+
+\textbf{Setup.} We wrote a small columnar file format with row groups, pages and a footer, and with the five encodings the paper lists. The footer holds the page positions, a deletion vector with one bit per row, the dictionaries, and one hash per page. Hashes are combined per column chunk, per row group and for the file, as in the paper's Merkle tree. A delete request rewrites only the pages that contain deleted rows. Each rewritten page is padded to its old size, and the program stops with an error if a page would grow. All file access goes through a wrapper that counts the bytes read and written.
+
+The test table has 4 million rows and 11 columns that use all five encodings (for example, the user id is run-length encoded, the timestamp uses frame-of-reference, and two columns of text values use dictionaries). As the paper describes, rows are sorted by user and time. There are 81,125 users, and the number of rows per user follows a skewed distribution with an average of about 50. The file takes <<exp1_file_megabytes>>\,MB and is divided into row groups of 1 million rows. We test three target page sizes (4\,KiB, 64\,KiB and 1\,MiB) and three ways of choosing the rows to delete:
+\begin{itemize}
+\item \emph{one block}: one run of neighbouring rows, the best case;
+\item \emph{whole users}: all rows of randomly chosen users, which is what a deletion request under a privacy law looks like;
+\item \emph{random rows}: rows chosen at random, the worst case.
+\end{itemize}
+The baseline is a full rewrite: read the file, drop the rows, and write a new file. We report the \emph{data reduction factor}: the bytes of data pages in the file divided by the bytes of data pages that in-place deletion rewrites. A factor of 1 means no saving.
+
+\textbf{Results.} Figure~\ref{fig:exp1} and Table~\ref{tab:exp1} show the results. With one block of rows and 4\,KiB pages, deleting 2\% of the rows rewrites <<exp1_4k_one_range_2pct_data_reduction>> times less data than a full rewrite, which is close to the published factor of 50. With 64\,KiB pages the factor is <<exp1_64k_one_range_2pct_data_reduction>>, and with 1\,MiB pages it is only <<exp1_1m_one_range_2pct_data_reduction>>, because a block of deleted rows that ends inside a large page forces the whole page to be rewritten.
+
+For the two other patterns the saving almost disappears. When 2\% of the rows are chosen at random, every page of the file contains at least one deleted row (<<exp1_pages_touched_4k_scattered_2pct>> pages with 4\,KiB pages), so in-place deletion rewrites as much data as a full rewrite. When whole users are deleted, the factor is <<exp1_4k_by_user_2pct_data_reduction>> with 4\,KiB pages and <<exp1_64k_by_user_2pct_data_reduction>> with larger pages. A 4\,KiB page holds between about 1,200 and 17,000 values, depending on the column, while a user has about 50 rows. The <<exp1_orphan_handles_by_user_2pct>> deleted users are spread evenly over the file, so most pages contain rows of at least one of them: <<exp1_pages_touched_4k_by_user_2pct>> pages are rewritten.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig_exp1_deletion.pdf}
+    \caption{Experiment 1 (reproduced). How much less data in-place deletion rewrites than a full rewrite, for three page sizes and three deletion patterns. Lines are medians of five runs; bands show the range. The dashed line is the ideal of 1 divided by the deleted share. The star is the published claim.}
+    \label{fig:exp1}
+\end{figure}
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Rows deleted (2\% of the file)} & \textbf{4\,KiB pages} & \textbf{64\,KiB pages} & \textbf{1\,MiB pages} \\
+\hline
+One block of rows & <<exp1_4k_one_range_2pct_data_reduction>> (<<exp1_4k_one_range_2pct_total_reduction>>) & <<exp1_64k_one_range_2pct_data_reduction>> (<<exp1_64k_one_range_2pct_total_reduction>>) & <<exp1_1m_one_range_2pct_data_reduction>> (<<exp1_1m_one_range_2pct_total_reduction>>) \\
+\hline
+Whole users, about 50 rows each & <<exp1_4k_by_user_2pct_data_reduction>> (<<exp1_4k_by_user_2pct_total_reduction>>) & <<exp1_64k_by_user_2pct_data_reduction>> (<<exp1_64k_by_user_2pct_total_reduction>>) & <<exp1_1m_by_user_2pct_data_reduction>> (<<exp1_1m_by_user_2pct_total_reduction>>) \\
+\hline
+Random rows & <<exp1_4k_scattered_2pct_data_reduction>> (<<exp1_4k_scattered_2pct_total_reduction>>) & <<exp1_64k_scattered_2pct_data_reduction>> (<<exp1_64k_scattered_2pct_total_reduction>>) & <<exp1_1m_scattered_2pct_data_reduction>> (<<exp1_1m_scattered_2pct_total_reduction>>) \\
+\hline
+\emph{Published claim} & \multicolumn{3}{c|}{up to 50} \\
+\hline
+\end{tabular}
+\caption{Experiment 1 (reproduced). Data reduction factor when 2\% of the rows are deleted in place; medians of five runs. In parentheses: the factor when the footer, which is rewritten on every delete, is also counted.}
+\label{tab:exp1}
+\end{table}
+
+\textbf{Effect of rows per user.} In an analysis of our own, we repeated the experiment with tables in which users have more rows (Figure~\ref{fig:exp1b}). With 4\,KiB pages the factor for deleting 2\% of the rows grows from <<exp1_sweep_10_rows_4k>> (10 rows per user) to <<exp1_sweep_100_rows_4k>> (100 rows), <<exp1_sweep_1000_rows_4k>> (1,000 rows) and <<exp1_sweep_10000_rows_4k>> (10,000 rows). With 1\,MiB pages it stays at <<exp1_sweep_1000_rows_1m>> up to 1,000 rows per user and reaches only <<exp1_sweep_10000_rows_1m>> at 10,000 rows. In-place deletion therefore pays off when one user's rows fill many pages. The large page sizes that are common in analytics work against it.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=0.66\linewidth]{figures/fig_exp1_rows_per_user.pdf}
+    \caption{Experiment 1 (ours). Data reduction factor when 2\% of the rows are deleted by removing whole users, as a function of how many rows a user has.}
+    \label{fig:exp1b}
+\end{figure}
+
+\textbf{Other observations.}
+\begin{itemize}
+\item \emph{The footer counts.} Our footer takes <<exp1_footer_megabytes_4k>>\,MB with 4\,KiB pages, because it holds a hash for every page and the dictionaries, and it is written again on every delete. With the footer included, the best factor at 2\% drops from <<exp1_4k_one_range_2pct_data_reduction>> to <<exp1_4k_one_range_2pct_total_reduction>>. The size of Bullion's real footer is not known to us, but small pages always mean more metadata.
+\item \emph{Checksums.} The tree of hashes works as described. In the best case we hashed <<exp1_hash_incremental_megabytes_4k_one_range_2pct>>\,MB to update the checksums, where recomputing them for the whole file means hashing <<exp1_hash_full_megabytes>>\,MB.
+\item \emph{Time.} In the best case (one block, 4\,KiB pages, 2\%), in-place deletion took <<exp1_seconds_inplace_4k_one_range_2pct>>\,s and the full rewrite <<exp1_seconds_full_4k_one_range_2pct>>\,s. Our implementation is written in Python, so these times only show the direction.
+\item \emph{Values left in the dictionary.} This finding is ours. One of our columns holds a unique name per user and is dictionary encoded. After deleting 2\% of the rows by user, the codes in the pages were masked, but the names of all <<exp1_orphan_handles_by_user_2pct>> deleted users were still in the dictionary in the footer, because the paper's method leaves the dictionary unchanged. For such columns, masking the codes is not enough for physical deletion; the dictionary would have to be rewritten as well.
+\item \emph{Frame-of-reference pages.} If the deleted value is the smallest value of a page, it is also the page's base value. Our implementation computes a new base in that case; the paper does not mention this case.
+\end{itemize}
+
+\textbf{Conclusion.} We reproduce the published factor as an upper limit: <<exp1_4k_one_range_2pct_data_reduction>> against ``up to 50''. It is reached only when the deleted rows are next to each other and pages are small. In our data, the paper's own motivating case, deleting the data of individual users, lies far from this limit unless a user's rows fill many pages. Because the data and the file layout are ours, this shows how the saving depends on layout and on where deleted rows sit; it does not show what Bullion achieves on production data.
+
+\subsection{Experiment 2: Metadata lookup in very wide tables (Bullion)}\label{sec:exp2}
+
+\textbf{Published claim (B2).} With 10,000 columns, Parquet needs 52\,ms to parse the metadata and Bullion needs 1.2\,ms. Parquet's time grows linearly with the number of columns, and Bullion's stays below 2\,ms.
+
+\textbf{Setup.} We wrote real Parquet files with 1,000 to 20,000 columns using the open-source hyparquet writer~\cite{hyparquet}. Most columns are 64-bit integers, and some are floating-point numbers and strings. For each file we also wrote a flat footer of our own that describes the same file: a fixed header, an array of column-name hashes sorted for binary search, one fixed-size record per column, one fixed-size record per column and row group with the position and size of the data, and the column names. We then measured the time to answer one question: \emph{where in the file is the data of the column with this name?}
+\begin{itemize}
+\item \emph{Parquet}: read the footer from disk, parse it with the hyparquet reader, and look up the column.
+\item \emph{Flat footer}: read the footer from disk, find the column by binary search in the bytes, and read its record. Nothing is parsed.
+\end{itemize}
+Both readers are written in JavaScript and run in the same Node.js process, so the comparison is not distorted by different programming languages. Before timing, we check that the Parquet file can be read back correctly and that both footers give the same position for the column. Each time is the median of 41 runs after 10 warm-up runs, with the file in the operating system's cache.
+
+\textbf{Results.} Figure~\ref{fig:exp2}(a) and Table~\ref{tab:exp2} show the result. The Parquet time grows with the number of columns, from <<exp2_parquet_ms_1000>>\,ms at 1,000 columns to <<exp2_parquet_ms_10000>>\,ms at 10,000 and <<exp2_parquet_ms_20000>>\,ms at 20,000. Almost all of it (<<exp2_parquet_parse_share_10000>>\% at 10,000 columns) is spent parsing the footer. The flat footer takes <<exp2_flat_ms_1000>>\,ms at 1,000 columns and <<exp2_flat_ms_20000>>\,ms at 20,000, and never more than <<exp2_flat_ms_max_1rg>>\,ms. At 10,000 columns it is about <<exp2_speedup_10000>> times faster than Parquet (<<exp2_flat_ms_10000>>\,ms against <<exp2_parquet_ms_10000>>\,ms). Our Parquet time at 10,000 columns is close to the published 52\,ms.
+
+The time of the flat footer is not completely constant. Our reader reads the whole footer from disk before it searches, and the footer grows with the number of columns. This reading takes about <<exp2_flat_read_share_20000_pct>>\% of the time at 20,000 columns. The search and the reading of the column's record took at most <<exp2_flat_lookup_us_max>> microseconds in all our runs. A reader that fetches only the parts of the footer it needs would come even closer to constant time. Times this small are also noisy, as the band in the figure and the point at 2,000 columns show.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig_exp2_metadata.pdf}
+    \caption{Experiment 2. (a) Reproduced: time to locate one column, on a logarithmic scale; medians of 41 runs, bands show the middle half of the runs. Black markers are the published values. (b) Ours: Parquet footer parse time for different file layouts.}
+    \label{fig:exp2}
+\end{figure}
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{|p{5.6cm}|c|c|c|}
+\hline
+ & \textbf{1,000 columns} & \textbf{10,000 columns} & \textbf{20,000 columns} \\
+\hline
+Parquet footer size & <<exp2_parquet_footer_kb_1000>>\,kB & <<exp2_parquet_footer_kb_10000>>\,kB & <<exp2_parquet_footer_kb_20000>>\,kB \\
+\hline
+Flat footer size & <<exp2_flat_footer_kb_1000>>\,kB & <<exp2_flat_footer_kb_10000>>\,kB & <<exp2_flat_footer_kb_20000>>\,kB \\
+\hline
+Parquet: time to locate a column (reproduced) & <<exp2_parquet_ms_1000>>\,ms & <<exp2_parquet_ms_10000>>\,ms & <<exp2_parquet_ms_20000>>\,ms \\
+\hline
+Flat footer: time to locate a column (reproduced) & <<exp2_flat_ms_1000>>\,ms & <<exp2_flat_ms_10000>>\,ms & <<exp2_flat_ms_20000>>\,ms \\
+\hline
+Parquet (published) & -- & 52\,ms & -- \\
+\hline
+Bullion (published) & -- & 1.2\,ms & -- \\
+\hline
+\end{tabular}
+\caption{Experiment 2 (reproduced, with the published values for comparison). Files with one row group and column statistics. Our times are medians of 41 runs.}
+\label{tab:exp2}
+\end{table}
+
+\textbf{Sources of Parquet footer cost.} Our own analysis in Figure~\ref{fig:exp2}(b) shows that the cost depends on how much the footer contains. A Parquet footer has an entry for every column in every row group, so a file with 10,000 columns and four row groups takes <<exp2_parquet_ms_10000_4rg>>\,ms instead of <<exp2_parquet_ms_10000>>\,ms. Leaving out the minimum and maximum statistics of each column reduces the time to <<exp2_parquet_ms_10000_nostats>>\,ms. The flat footer also becomes larger with more row groups, and with four row groups and 10,000 columns it takes <<exp2_flat_ms_10000_4rg>>\,ms. The paper does not say how many row groups its files had or whether they had statistics, so its 52\,ms cannot be compared more exactly.
+
+\textbf{Conclusion.} We reproduce the claim: the cost of the Parquet footer grows with the number of columns, and a flat footer is faster by two to three orders of magnitude and stays far below the published limit of 2\,ms. For Parquet our time (<<exp2_parquet_ms_10000>>\,ms) is close to the published one (52\,ms), although we use a different Parquet reader and different hardware. Our flat footer is faster than the published 1.2\,ms for Bullion. Likely reasons are that our files are in the operating system's cache, so no disk access is measured, and that our footer holds less information than a complete format would need. The footer is our own design, so this result confirms the principle of a footer that is searched without parsing; it is not a measurement of Bullion's footer.
+
+\subsection{Experiment 3: Encoding of sliding id lists (Bullion)}\label{sec:exp3}
+
+\textbf{Published claim (B3).} Bullion ``achieves substantial storage savings with its optimized encoding scheme for sparse features''. The paper gives an example but no number, so there is no published value to compare with. We measure how large the saving is.
+
+\textbf{Setup.} We generated a column like the one in the paper's example: every row holds the last 256 ad ids of a user as 64-bit integers. From one row to the next, a few new ids enter at the head of the list and the oldest ids drop out at the tail. A user has 50 rows, and each data set holds 8 million ids. Our encoder follows the paper's figure: for each row it stores which part of the previous row is repeated, and only the new ids. We compare four ways of storing the column:
+\begin{itemize}
+\item \emph{plain}: all ids as 64-bit integers;
+\item \emph{plain + ZSTD}: the same bytes compressed with ZSTD in pages of 1\,MiB, which is what a Parquet writer with compression does;
+\item \emph{sliding delta}: Bullion's encoding without further compression;
+\item \emph{sliding delta + ZSTD}: Bullion's encoding with its two streams compressed by ZSTD, as the paper proposes.
+\end{itemize}
+Every encoded column is decoded again and compared with the original.
+
+\textbf{Results.} Table~\ref{tab:exp3} shows the results for lists of 256 ids. When one new id arrives per row on average, the sliding delta alone makes the column <<exp3_L256_new1_bullion_delta>> times smaller than plain storage, a substantial saving. However, ZSTD alone makes it <<exp3_L256_new1_plain_zstd>> times smaller, because a general-purpose compressor also finds the repeated lists. Bullion's encoding followed by ZSTD is the smallest (<<exp3_L256_new1_bullion_delta_zstd>> times), but compared with plain + ZSTD it improves the ratio only by a factor of <<exp3_L256_new1_gain>>: <<exp3_L256_new1_bytes_per_row_delta_zstd>> bytes per row instead of <<exp3_L256_new1_bytes_per_row_plain_zstd>>. Over all rates of change this factor lies between <<exp3_L256_new64_gain>> and <<exp3_L256_new1_gain>>, and it is <<exp3_L256_new256_gain>> when the lists do not overlap at all. Longer lists help: with 1,024 ids per list the factor is <<exp3_L1024_new1_gain>>.
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{|c|c|c|c|c|}
+\hline
+\textbf{New ids} & \textbf{plain} & \textbf{sliding delta} & \textbf{sliding delta} & \textbf{Factor over} \\
+\textbf{per row} & \textbf{+ ZSTD} & & \textbf{+ ZSTD} & \textbf{plain + ZSTD} \\
+\hline
+0.25 & <<exp3_L256_new0p25_plain_zstd>> & <<exp3_L256_new0p25_bullion_delta>> & <<exp3_L256_new0p25_bullion_delta_zstd>> & <<exp3_L256_new0p25_gain>> \\
+\hline
+1 & <<exp3_L256_new1_plain_zstd>> & <<exp3_L256_new1_bullion_delta>> & <<exp3_L256_new1_bullion_delta_zstd>> & <<exp3_L256_new1_gain>> \\
+\hline
+4 & <<exp3_L256_new4_plain_zstd>> & <<exp3_L256_new4_bullion_delta>> & <<exp3_L256_new4_bullion_delta_zstd>> & <<exp3_L256_new4_gain>> \\
+\hline
+16 & <<exp3_L256_new16_plain_zstd>> & <<exp3_L256_new16_bullion_delta>> & <<exp3_L256_new16_bullion_delta_zstd>> & <<exp3_L256_new16_gain>> \\
+\hline
+64 & <<exp3_L256_new64_plain_zstd>> & <<exp3_L256_new64_bullion_delta>> & <<exp3_L256_new64_bullion_delta_zstd>> & <<exp3_L256_new64_gain>> \\
+\hline
+256 (no overlap) & <<exp3_L256_new256_plain_zstd>> & <<exp3_L256_new256_bullion_delta>> & <<exp3_L256_new256_bullion_delta_zstd>> & <<exp3_L256_new256_gain>> \\
+\hline
+\end{tabular}
+\caption{Experiment 3 (reproduced). Compression ratio compared with plain 64-bit ids, for lists of 256 ids; medians of five data sets. The last column is the size with plain + ZSTD divided by the size with sliding delta + ZSTD.}
+\label{tab:exp3}
+\end{table}
+
+\textbf{Conclusion.} Whether the saving is ``substantial'' depends on the baseline. Compared with uncompressed lists it is large. Compared with lists that are already compressed with ZSTD, which is a common setting for Parquet files, the compression ratio improves by <<exp3_gain_min_pct>>\% to <<exp3_gain_max_pct>>\% in our data for lists of 256 ids. Our generated data is an ideal case for both methods, because the lists slide without any noise, so the saving on real feature data could be smaller. The encoding can still have advantages that we did not measure: for example, a reader could skip repeated parts of lists without decompressing them.
+
+\subsection{Experiment 4: Delta quantization (NeurStore)}\label{sec:exp4}
+
+\textbf{Published claims (N1--N4).} See Table~\ref{tab:claims}.
+
+\textbf{Models.} As the paper's models were not available to us (Section~\ref{sec:changes}), we built a collection of <<zoo_models>> small models ourselves. Each model is a network with two hidden layers that classifies the 8 by 8 pixel images of handwritten digits that come with scikit-learn~\cite{sklearn, digits}. We use three sizes (hidden layers of 256 and 128, 512 and 256, or 1,024 and 512 units) and train with the Adam method~\cite{adam}. The collection contains two kinds of models:
+\begin{itemize}
+\item \emph{Unrelated models} (<<zoo_singletons>>): each is trained from different random starting weights, so it shares nothing with the others.
+\item \emph{Families} (<<zoo_bases>> base models with 15 fine-tuned versions each, <<zoo_variants>> versions in total): a version continues training from its base model on a random half of the training data. Some versions change all layers a little (``light''), some change them more (``medium'' and ``heavy''), some train only the last two layers, and some train only the output layer, so that the other layers stay identical to the base model.
+\end{itemize}
+The models reach a test accuracy of <<zoo_mean_accuracy>>\% on average. Together they have <<zoo_parameters_millions>> million weights and take <<exp4_raw_megabytes>>\,MB as 32-bit numbers. This collection is far smaller and much less varied than the paper's 800 models, and two thirds of its models belong to a fine-tuning family.
+
+\textbf{Storage accounting.} For NeurStore we count the stored deltas (bit-packed, with the header that the authors' code writes for each tensor) and the base tensors (one byte per value, the two numbers needed to decode them, and the links of the search index, which we estimate from the index settings in the authors' code). We do not count PostgreSQL's page overhead. The baselines are ZSTD at level 3, an ELF-style baseline (our re-implementation of ELF's main idea), and \emph{uniform quantization}: rounding each tensor directly to the same tolerance, without base tensors. The last one is not in the paper. We add it to separate the effect of the error bound from the effect of the deltas.
+
+\textbf{Cross-check with the authors' code.} We ran the authors' compression classes and our Python re-implementation on the same <<exp4_cross_tensors>> tensors at three tolerances. Both chose a new base tensor for the same tensors (<<exp4_cross_same_decisions>> of <<exp4_cross_tensors>>), used the same number of bits (<<exp4_cross_same_bit_width>> of <<exp4_cross_tensors>>) and produced the same stored size (<<exp4_cross_same_bytes>> of <<exp4_cross_tensors>>). Both stored <<exp4_cross_base_tensors>> base tensors. The authors' classes compressed our models at <<exp4_cross_throughput_min>> to <<exp4_cross_throughput_max>>\,MB per second on one core. The results below use the Python re-implementation.
+
+\subsubsection{Compression ratio (claim N1)}
+
+Figure~\ref{fig:exp4ratio}(a) compares our ratios with the published ones. The baselines agree well: ZSTD gives <<exp4_ratio_zstd>>$\times$ (published 1.10$\times$) and the ELF-style baseline gives <<exp4_ratio_elf>>$\times$ (published 1.32$\times$). NeurStore's method gives <<exp4_ratio_neurstore>>$\times$ on our collection, clearly more than the published 1.38$\times$. The order of the methods is the same as in the paper, so we reproduce the claim that NeurStore compresses better than the baselines.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig_exp4_ratio.pdf}
+    \caption{Experiment 4. (a) Reproduced: compression ratio of the whole collection, published values next to our measurements. The two are measured on different models and are not directly comparable. (b) Ours: compression ratio of collections of 48 models with a growing share of fine-tuned models; medians of five random collections, the band shows the range.}
+    \label{fig:exp4ratio}
+\end{figure}
+
+Our own analysis shows a clear cause for the higher ratio: our collection has many related models. Figure~\ref{fig:exp4ratio}(b) shows collections with different shares of fine-tuned models. With no related models NeurStore reaches <<exp4_share_0_neurstore>>$\times$, which is the same as uniform quantization (<<exp4_ratio_uniform>>$\times$) and only slightly above the ELF-style baseline. With only related models it reaches <<exp4_share_100_neurstore>>$\times$. The baselines do not change, because they compress every model separately.
+
+Table~\ref{tab:exp4kinds} breaks this down per kind of model. An unrelated model costs about 23 bits per weight: 8 bits for its own base tensors plus about 15 bits for the delta. That is nearly the same as the 24 bits of the ELF-style baseline. A lightly fine-tuned model shares its base tensors with its family and needs 17 bits. The more a model was changed, the more bits its deltas need; the heavily fine-tuned models end up no better than unrelated models.
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Kind of model} & \textbf{Models} & \textbf{Ratio} & \textbf{Delta bits per weight} \\
+\hline
+Unrelated models and family bases & 54 & <<exp4_kind_unrelated_or_base_ratio>> & <<exp4_kind_unrelated_or_base_bits>> \\
+\hline
+Fine-tuned, all layers, heavy & 6 & <<exp4_kind_full_heavy_ratio>> & <<exp4_kind_full_heavy_bits>> \\
+\hline
+Fine-tuned, all layers, medium & 12 & <<exp4_kind_full_medium_ratio>> & <<exp4_kind_full_medium_bits>> \\
+\hline
+Fine-tuned, all layers, light & 24 & <<exp4_kind_full_light_ratio>> & <<exp4_kind_full_light_bits>> \\
+\hline
+Fine-tuned, last two layers only & 18 & <<exp4_kind_last2_ratio>> & <<exp4_kind_last2_bits>> \\
+\hline
+Fine-tuned, output layer only & 18 & <<exp4_kind_head_ratio>> & <<exp4_kind_head_bits>> \\
+\hline
+Fine-tuned from a fine-tuned model & 12 & <<exp4_kind_gen2_light_ratio>> / <<exp4_kind_gen2_medium_ratio>> & <<exp4_kind_gen2_light_bits>> / <<exp4_kind_gen2_medium_bits>> \\
+\hline
+\end{tabular}
+\caption{Experiment 4 (ours). Compression ratio per model with NeurStore's method, by kind of model (median). The cost of a base tensor is shared equally among the tensors that use it, as in the paper. The last row gives light and medium versions.}
+\label{tab:exp4kinds}
+\end{table}
+
+Per model, the ratio ranges from <<exp4_per_model_min_ratio>>$\times$ to <<exp4_per_model_max_ratio>>$\times$, and <<exp4_per_model_share_above_1p4_pct>>\% of the models reach a ratio above 1.4; the paper reports ``over 60\%'' for its collection.
+
+\textbf{Cost of storing an exact copy.} In a test of our own, we stored a model and then stored an exact copy of it. The copy still took <<exp4_duplicate_bits_per_weight_min>> to <<exp4_duplicate_bits_per_weight_max>> bits per weight. The reason is that base tensors are kept with only 8 bits, so even an identical tensor has a delta against its base, and that delta must be stored with full precision. A system that first checks for identical tensors, for example with a hash, would store such a copy at almost no cost. This matters because the paper's motivation is that fine-tuned models often contain tensors that are identical to those of their base model.
+
+\subsubsection{Similarity threshold (claim N2)}
+
+Figure~\ref{fig:exp4tau} shows the effect of the threshold $\tau$. With a very small threshold (0.0025), almost every tensor becomes a new base tensor (<<exp4_tau_0.0025_bases>> base tensors) and the ratio is <<exp4_tau_0.0025_ratio>>$\times$. As the threshold grows, more tensors reuse an existing base, the index shrinks, and the ratio rises to <<exp4_tau_0.16_ratio>>$\times$ at 0.16 with <<exp4_tau_0.16_bases>> base tensors. Between 0.08 and 0.64 the ratio hardly changes. With a very large threshold, tensors are matched with base tensors that are not similar, the deltas need many bits, and the ratio falls to <<exp4_tau_2.56_ratio>>$\times$. This is the behaviour the paper describes, and the recommended range of 0.1 to 0.2 lies inside our flat region.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig_exp4_tau.pdf}
+    \caption{Experiment 4 (reproduced). Effect of the similarity threshold. (a) Stored size of deltas and base tensors for all 144 models. (b) Compression ratio for all models and for the fine-tuned families only.}
+    \label{fig:exp4tau}
+\end{figure}
+
+\textbf{Fixed versus random base selection.} The paper and the released code choose new base tensors differently (Section~\ref{sec:observations}). With the paper's fixed threshold rule, our collection needs <<exp4_rule_paper_bases>> base tensors and reaches <<exp4_ratio_neurstore>>$\times$. With the random rule of the released code, five runs gave between <<exp4_rule_code_bases_min>> and <<exp4_rule_code_bases_max>> base tensors and ratios between <<exp4_rule_code_ratio_min>>$\times$ and <<exp4_rule_code_ratio_max>>$\times$. The difference is small, but with the random rule the stored size of a collection is not exactly repeatable.
+
+\subsubsection{Precision tolerance and accuracy (claim N3)}
+
+We stored all models at eleven tolerances, loaded them again, and measured the accuracy on the 539 test images (Figure~\ref{fig:exp4tol}). At the default tolerance and up to $10^{-5}$, no model changed a single prediction. At $10^{-4}$, <<exp4_tol_0.0001_models_changed>> of 144 models changed at least one prediction. At $10^{-3}$ the average change in accuracy is <<exp4_tol_0.001_mean_acc_change_points>> percentage points, and from $5 \times 10^{-3}$ it grows quickly, to <<exp4_tol_0.01_mean_acc_change_points>> points at $10^{-2}$ and <<exp4_tol_0.02_mean_acc_change_points>> points at $2 \times 10^{-2}$, where the worst model loses <<exp4_tol_0.02_max_acc_change_points>> points. The compression ratio rises from <<exp4_tol_p0_ratio>>$\times$ at the default tolerance to <<exp4_tol_1e-05_ratio>>$\times$ at $10^{-5}$ and <<exp4_tol_0.001_ratio>>$\times$ at $10^{-3}$.
+
+This agrees with the paper, which reports no change below $10^{-5}$ and a clear loss starting between $2 \times 10^{-3}$ and $2 \times 10^{-2}$, depending on the task. It also shows that the default tolerance is very cautious: at $10^{-5}$ our models take <<exp4_tol_1e-05_vs_default_pct>>\% less space than at the default and give exactly the same predictions.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig_exp4_tolerance.pdf}
+    \caption{Experiment 4 (reproduced). Effect of the precision tolerance on (a) the absolute change in test accuracy and (b) the compression ratio. The leftmost point is the default tolerance.}
+    \label{fig:exp4tol}
+\end{figure}
+
+\subsubsection{Flexible loading (claim N4)}
+
+We loaded every model with only the 8 most significant bits of each delta. On average this leaves out <<exp4_flex_mean_saved_bits_per_tensor>> bits per weight (counted per tensor, as in the paper; <<exp4_flex_mean_saved_bits_weighted>> when larger tensors count more). The published value is 8.4. The accuracy of <<exp4_flex_models_unchanged_accuracy>> models did not change, the largest change was <<exp4_flex_max_acc_change_points>> percentage points, and all models stayed within 1\% (Figure~\ref{fig:exp4flex}). The paper reports more than 95\% of models within 1\%. The largest change in a single weight was $<<exp4_flex_max_weight_deviation_tex>>$. One difference: the paper reports that 5\% of the tensors save no bits because their deltas already fit in 8 bits. In our collection no delta is that small, which fits our finding that even identical tensors need about 15 bits.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig_exp4_flexible.pdf}
+    \caption{Experiment 4 (reproduced). Flexible loading with 8 bits. (a) Bits left out per weight, over all 864 tensors. (b) Change in test accuracy of the 144 models; one changed prediction on the 539 test images is 0.19 percentage points.}
+    \label{fig:exp4flex}
+\end{figure}
+
+\subsubsection{Verification of error bounds}\label{sec:errbound}
+
+This analysis is ours. Section~\ref{sec:observations} noted that the formula printed in the paper and the formula in the released code differ. We measured the largest error of each over all tensors and tolerances and divided it by the tolerance (Figure~\ref{fig:exp4err}). A value above 1 means the promise is broken.
+
+\begin{itemize}
+\item \emph{Formula as printed} (step $2p$, rounding down, decoded in the usual way as stored value minus zero point, times step): the largest error is <<exp4_err_paper_floor_max>> times the tolerance at every bit width. The printed formula therefore gives an error bound of $2p$, not $p$. In addition, some rounded values do not fit into the number of bits given by Equation~\ref{eq:nbit}; our test implementation limits them to the largest value that fits.
+\item \emph{Released code} (range divided into $2^{\mathrm{nbit}}-1$ steps, rounding to nearest): the error is at most $p \cdot 2^{\mathrm{nbit}} / (2^{\mathrm{nbit}}-1)$. This is above $p$ only when very few bits are used: we measured <<exp4_err_code_max>> times the tolerance with 1 bit and <<exp4_err_code_max_at_8_bits_or_more>> times with 8 or more bits. At the default tolerance, where deltas use 9 to 21 bits, our largest error was <<exp4_err_code_at_default>> times the tolerance, so the promise is kept. Running the authors' own classes gave <<exp4_cross_2^-24_authors_err>> times; the small excess comes from converting the result back to 32-bit numbers.
+\end{itemize}
+At the default tolerance the released code therefore keeps the promise. At much larger tolerances, small tensors whose delta gets only one or two bits can exceed it. The printed formula does not keep the promise at any setting, and a reader who implements the paper as written gets twice the stated error.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=0.7\linewidth]{figures/fig_exp4_error_bound.pdf}
+    \caption{Experiment 4 (ours). Largest error divided by the tolerance, by number of bits, over all tensors and tolerances. The third line is the printed formula with rounding to nearest instead of rounding down; its peaks come from values that do not fit into the given number of bits.}
+    \label{fig:exp4err}
+\end{figure}
+
+\textbf{Conclusion.} We reproduce the form of all four claims: the order of the methods, the flat region of the threshold around the recommended value, the safe range of the tolerance, and the small effect of flexible loading. We do not reproduce the absolute compression ratio, and we should not expect to: it depends on how many stored models are related. The published 1.38$\times$ equals what we measure for a collection with no related models at all. We cannot tell from the paper how many of its 800 models are related, so this is an observation about our data and not a statement about theirs.

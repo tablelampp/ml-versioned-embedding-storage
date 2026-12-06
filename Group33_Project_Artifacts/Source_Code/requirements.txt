@@ -1,0 +1,7 @@
+# Python 3.10+ (we used 3.13.18); pinned to the versions we ran.
+# ZSTD comes from the system library (libzstd). Where that is missing, e.g. on native Windows,
+# pip install zstandard and the code uses it instead.
+numpy==2.5.3
+pandas==3.0.5
+scikit-learn==1.9.1
+matplotlib==3.11.2

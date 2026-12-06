@@ -1,0 +1,12 @@
+{
+  "node": "v22.23.4",
+  "platform": "Linux 6.18.44-fc-v445",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cpu_count": 2,
+  "rows_per_group": 128,
+  "warmup": 10,
+  "runs": 41,
+  "hyparquet_commit": "8f4096afaa8da5d0bbd76a0225b44c71ac4fcd83",
+  "hyparquet_writer_commit": "ea5f25cfcda7c295ed998ff6f01fdc5d870fce05",
+  "timestamp_utc": "2026-11-13T04:25:27.517Z"
+}

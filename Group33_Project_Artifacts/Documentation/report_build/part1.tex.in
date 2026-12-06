@@ -1,0 +1,255 @@
+\documentclass[12pt]{article}
+\usepackage[a4paper, left=3.17cm, right=3.17cm, top=2.54cm, bottom=2.54cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{chemformula}
+\usepackage{cite}
+\usepackage[colorlinks, linkcolor=black, anchorcolor=black, citecolor=black]{hyperref}
+\usepackage{graphicx}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+\title{Database Storage for Machine Learning: Reproducing Bullion and NeurStore, and Extending Them to Versioned Embeddings}
+\author{Christian Rudziak (\#251179394)\\ Connor Cassiotis (\#251369988)\\ Yonas Asmelash (\#251377936)\\ Eyad Sharafeldin (\#251277365)}
+\begin{document}
+\input{title/title.tex}
+\tableofcontents
+\newpage
+
+\begin{abstract}
+\noindent Storage formats such as Parquet were designed for data warehouses, but machine learning uses storage differently: tables with tens of thousands of columns, long lists of ids, embeddings, and large collections of similar models. We study two recent papers that redesign storage for these workloads. \emph{Bullion} is a column-oriented file format, and \emph{NeurStore} stores deep learning models inside a database. We reproduce four of their results at a small scale and add one extension of our own. Bullion has no public code, so we test its mechanisms with our own implementation on generated data; for NeurStore we use the authors' compression code. Our measurements support three published claims: finding one column through a flat footer takes <<exp2_flat_ms_10000>>\,ms in a file with 10,000 columns, against <<exp2_parquet_ms_10000>>\,ms for parsing a real Parquet footer; in-place deletion can cut rewritten data by a factor close to 50 when 2\% of rows are deleted; and NeurStore compresses a model collection better than the baselines without changing accuracy at its default settings. We also find limits that the papers do not state. In our implementation, the deletion saving disappears when the deleted rows are spread over the file (factor <<exp1_4k_scattered_2pct_data_reduction>>), Bullion's list encoding improves on general-purpose compression by only <<exp3_gain_min_pct>>--<<exp3_gain_max_pct>>\% in our data, and NeurStore saves little for models that are unrelated to the models already stored. Our extension stores each new version of an embedding column as a small, error-bounded difference from the previous version. After a light retraining of the model this needs <<exp5_light_FP16_dq_zstd_bits_rms>> bits per value where half-precision storage needs 16, with the same average error and a smaller maximum error, and the advantage disappears when the model is trained again from scratch.
+\end{abstract}
+
+\section{Introduction}
+
+Most database storage formats in use today were built for relational analytics. Apache Parquet~\cite{parquet} and similar formats store a table column by column, which makes it cheap to read a few columns of a large table and to compress values of the same type together~\cite{cstore, abadi2006compression}. Machine learning puts different demands on storage. The Bullion paper~\cite{bullion} describes training tables with more than 10,000 columns (about 20,000 in ByteDance's advertising data), where, according to the paper, one training job may read less than 10\% of the columns. Machine learning also stores long lists of ids, embeddings (lists of numbers that represent items such as words, users or images), and large collections of deep learning models that are small variations of each other.
+
+Two recent papers argue that storage should be redesigned for this. Bullion~\cite{bullion} is a file format that stores data by column and adds features for machine learning data, such as deleting a user's rows without rewriting the whole file. NeurStore~\cite{neurstore} stores deep learning models inside a database and saves space by storing only the difference between similar models.
+
+Both papers report strong results, but the results are hard for others to check. Bullion presents preliminary results, gives few details about the data and setup behind its measurements, and has no public code. NeurStore is evaluated on 800 models that take 361\,GB. This matters because a storage format is a long-term choice: before adopting an idea, an engineer needs to know when it works and when it does not.
+
+\textbf{Project structure.} This report follows the three parts of the course project.
+\begin{itemize}
+\item \textbf{Literature review} (Sections~\ref{sec:background} and~\ref{sec:analysis}). We explain both papers, what they claim, and what evidence they give.
+\item \textbf{Reproduction} (Section~\ref{sec:repro}). We reproduce four results at a small scale: three from Bullion and one group of results from NeurStore.
+\item \textbf{Extension} (Section~\ref{sec:extension}). We apply NeurStore's idea of error-bounded differences to a problem from the Bullion paper: storing embeddings in fewer bits.
+\end{itemize}
+
+\textbf{Provenance of numbers.} Every number in this report belongs to one of three groups, and we label them throughout:
+\begin{itemize}
+\item \textbf{Published}: a number taken from one of the two papers. We did not measure it.
+\item \textbf{Reproduced}: a number we measured ourselves while testing a published claim.
+\item \textbf{Ours}: a number from our own extension or from an analysis the papers do not contain.
+\end{itemize}
+Figure and table captions carry these labels. In the running text, a number in Section~\ref{sec:repro} is reproduced unless the text names it as published or as our own analysis, and every measured number in Section~\ref{sec:extension} is ours.
+
+We did not have the authors' data, and for Bullion we did not have their code, so our numbers come from our own implementations and from data we generated or trained ourselves. We therefore compare trends and orders of magnitude, not exact values. For Bullion in particular, our experiments test the mechanisms the paper describes, not Bullion itself; Section~\ref{sec:bullionscope} sets out what they can and cannot confirm. Section~\ref{sec:method} explains what we built and where we had to depart from our proposal.
+
+\textbf{Main findings.}
+\begin{enumerate}
+\item Our flat footer makes finding a column about <<exp2_speedup_10000>> times faster than parsing a real Parquet footer at 10,000 columns, and it never took more than <<exp2_flat_ms_max_all>>\,ms in any of our files. Our Parquet time of <<exp2_parquet_ms_10000>>\,ms is close to the published 52\,ms (reproduced).
+\item In our implementation, in-place deletion reaches the published ``factor of 50'' only when the deleted rows are next to each other and pages are small. When rows are deleted at random, or when users have about 50 rows each, almost every page must still be rewritten (reproduced; the analysis of rows per user is ours).
+\item Bullion's encoding for sliding lists is <<exp3_L256_new1_bullion_delta>> times smaller than uncompressed lists, but only <<exp3_L256_new1_gain>> times smaller than lists that are simply compressed with ZSTD (reproduced; the paper gives no number).
+\item NeurStore's method compresses our model collection by <<exp4_ratio_neurstore>>$\times$, better than the baselines, with no change in accuracy at the default tolerance. Almost all of its advantage comes from models that were fine-tuned from a model already stored (reproduced; the analysis of related models is ours).
+\item The formula printed in the NeurStore paper allows an error of twice the promised tolerance. The authors' released code uses a different formula that keeps the error within the tolerance at the default setting (ours).
+\item Storing a new version of an embedding column as an error-bounded difference from the previous version needs fewer than half the bits of half-precision storage when the model changed little, and has no advantage when the model was trained again from scratch (ours).
+\end{enumerate}
+
+\section{Background and Literature Review}\label{sec:background}
+
+\subsection{Column-oriented storage}
+
+A column-oriented format stores all values of one column together. Research systems such as C-Store~\cite{cstore} showed that this layout is well suited to analytics: a query reads only the columns it needs, and values of the same type compress well with simple methods such as run-length encoding (storing a value once with a repeat count), dictionary encoding (replacing long values with short codes), and bit-packing (using only as many bits as the largest value needs)~\cite{abadi2006compression}. Parquet~\cite{parquet} is the best-known open format of this kind. A Parquet file is divided into \emph{row groups}; inside a row group each column is stored as a sequence of \emph{pages}; and a \emph{footer} at the end of the file describes where every column of every row group is and how it is encoded.
+
+Zeng et al.~\cite{zeng2023empirical} evaluated Parquet and ORC in detail and found weaknesses that matter for machine learning. One of them concerns the footer: it is stored as one serialized structure that is decoded before any column can be found, and for tables with thousands of columns this step takes a large part of the time needed to read a few columns. BtrBlocks~\cite{btrblocks} showed that combining several lightweight encodings in a cascade can give files of a similar size to general-purpose compression that are much faster to decode. Bullion builds on both observations.
+
+\subsection{Characteristics of machine learning data}
+
+Three properties of machine learning data appear in both papers and in our experiments.
+
+\textbf{Very wide tables.} Zhao et al.~\cite{zhao2022dlrm} describe how training data for recommendation models is stored and read at Meta. The Bullion paper cites this study for tables with more than 20,000 feature columns, of which a training job reads a small part, and for several hundred features being added or removed every month.
+
+\textbf{Deletion requirements.} Privacy laws such as the European GDPR~\cite{gdpr} give users the right to have their data erased. Table formats built on Parquet, such as Delta Lake~\cite{deltalake}, can handle deletes with \emph{deletion vectors}, as the Bullion paper explains: a bitmap marks rows as deleted, readers skip them, and the data itself is removed later when the file is rewritten. The Bullion paper argues that this delay conflicts with legal deadlines, so in practice files are rewritten immediately, which is expensive.
+
+\textbf{Approximate values are acceptable.} Model weights and embeddings are produced by a noisy training process, so small errors usually do not change a model's output. This is the basis of model quantization, which stores weights in fewer bits~\cite{jacob2018quantization}, and of reduced-precision number formats such as BF16~\cite{bf16} and FP8~\cite{fp8}.
+
+\subsection{Storing deep learning models}
+
+Model management systems started by treating a model as one opaque file. ModelDB~\cite{modeldb} records models and their metadata. Miao et al.~\cite{modelhub} store versions of a model as differences between their weight arrays and study the trade-off between storage and the cost of rebuilding a version. General-purpose compressors such as ZSTD~\cite{zstd} save little on model weights because the low bits of floating-point numbers look random. ELF~\cite{elf} studied how well stored models compress and, as the NeurStore paper describes it, removes the exponent bits of weights between $-1$ and $1$ by mapping them into the interval from 1 to 2. ZFP~\cite{zfp} is a compressor for arrays of floating-point numbers from scientific computing, which the NeurStore paper uses as a baseline with an error bound. NeurStore combines three of these ideas: differences between similar tensors, an error bound, and storage inside the database.
+
+Bhattacherjee et al.~\cite{datasetversioning} studied the same trade-off between storage and rebuilding cost for versioned data sets: storing a version as a difference from another version saves space, but reading it requires following a chain of differences. Our extension meets exactly this trade-off.
+
+\section{Technical Analysis of the Two Papers}\label{sec:analysis}
+
+\subsection{Bullion}
+
+Bullion~\cite{bullion} is a proposal for a columnar file format for machine learning. The paper describes six ideas. We explain the four that we test or build on, and summarize the other two.
+
+\textbf{1. Deletion that follows privacy laws.} When a user asks for deletion, Parquet-based systems either mark the rows in a deletion vector (fast, but the data is still on disk) or rewrite the whole file. The paper states that delete requests cause ``rewriting of hundreds of petabytes per month at TikTok, despite the fact that only 5\% of each file contains non-compliant data''. Bullion's answer is a hybrid, shown in Figure~\ref{fig:diag-deletion}. It overwrites the deleted values \emph{in place}, rewriting only the pages that contain them, and it also records the deleted rows in a deletion vector so that readers skip them. The key rule is that a page must never grow, so that it still fits in its old position. The paper explains how to meet this rule for five encodings:
+\begin{itemize}
+\item \emph{Bit-packing}: every value has the same width, so a deleted value is overwritten with a mask value.
+\item \emph{Varint} (variable-length integers): the data bits of the deleted value are cleared while the bits that mark the length of the value are kept.
+\item \emph{Run-length encoding}: masking a value in the middle of a run would split the run and could make the page larger, so the value is removed instead and the deletion vector records its position.
+\item \emph{Dictionary encoding}: the dictionary gets a special mask entry, and the code of a deleted value is changed to point to it. The dictionary itself ``remains unmodified during the deletion process''.
+\item \emph{Frame-of-reference (FOR)}: values are stored as differences from a base value. The paper notes that this encoding allows access to any single value and is usually combined with bit-packing.
+\end{itemize}
+Because pages change, checksums must change too. Bullion gives every page its own hash and combines the hashes in a tree (a Merkle tree~\cite{merkle}) so that only the hashes on the path from a changed page to the root need to be recomputed.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig_diagram_deletion.pdf}
+    \caption{Our illustration of the two ways to physically delete one row. A row has one value in every column, so it touches one page per column.}
+    \label{fig:diag-deletion}
+\end{figure}
+
+\textbf{2. Encoding long lists of ids.} Recommendation models use features such as the last 256 ads a user clicked. These are stored as one list per row. Because rows are sorted by user and time, the list of one row is usually the list of the previous row shifted by a few positions. Bullion stores a row as a reference to the overlapping part of the previous row plus the new ids at the head and tail. The small numbers go into a metadata stream and the ids into a data stream that can be compressed with ZSTD.
+
+\textbf{3. Reading a few columns of a very wide table.} Bullion replaces Parquet's serialized footer with a flat binary layout, in the style of FlatBuffers, that can be read without decoding it first. A reader does a binary search for the column and reads its position from an array of offsets.
+
+\textbf{4. Storing features in fewer bits.} The paper proposes to store embeddings and other floating-point features as 16-bit or 8-bit floating-point numbers (FP16, BF16, FP8) instead of 32-bit, chosen per feature. This idea is the starting point of our extension.
+
+\textbf{5 and 6.} The paper also proposes a layout that stores high-quality multimodal training samples together so that they can be read in sequence, and a framework that combines encodings in a cascade as BtrBlocks does. We do not test these.
+
+\textbf{Evidence in the paper.} Bullion is a vision paper, and its evidence is limited. The only measured figure compares metadata parsing time for Parquet and Bullion. The deletion claim is one sentence without a described experiment. The abstract says that Bullion ``achieves substantial storage savings'' for sparse features, but the paper gives no number for it. No experiment is given for storing features in fewer bits.
+
+\subsection{NeurStore}
+
+NeurStore~\cite{neurstore} is a system for storing deep learning models inside PostgreSQL. Many models in a collection are fine-tuned versions of the same base model, so many of their tensors (the arrays of numbers that hold a model's weights) are identical or very similar. NeurStore stores each model as a list of tensors and tries to store every tensor as a small difference from a tensor it already has. Figure~\ref{fig:diag-neurstore} shows the steps.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig_diagram_neurstore.pdf}
+    \caption{Our illustration of how NeurStore saves one tensor, following Section~4.2 of the paper. $\tau$ is the similarity threshold and $p$ is the precision tolerance.}
+    \label{fig:diag-neurstore}
+\end{figure}
+
+\textbf{Base tensors and the index.} Some tensors are kept as \emph{base tensors}. They are reduced to 8 bits per value and stored in an index for approximate nearest-neighbour search, called HNSW~\cite{hnsw}, with one index for each tensor shape. For a new tensor, NeurStore searches the index for the most similar base tensor.
+
+\textbf{Delta quantization.} NeurStore computes the difference (the \emph{delta}) between the new tensor and the base tensor. If the range of the delta (largest minus smallest value) is at most a threshold $\tau$, the delta is stored. Otherwise the new tensor itself is added to the index as a new base tensor, and the delta is taken against its own 8-bit version. In both cases the delta is \emph{quantized}: it is rounded to a grid whose step is chosen so that the error stays within a tolerance $p$ set by the user. The number of bits per value follows from the range of the delta,
+\begin{equation}
+\mathrm{nbit} = \left\lceil \log_2 \frac{\delta_{\max} - \delta_{\min}}{2p} \right\rceil , \label{eq:nbit}
+\end{equation}
+so a tensor that is close to its base tensor needs few bits. The default tolerance is $p = 2^{-24} \approx 5.96 \times 10^{-8}$, and the default threshold is $\tau = 0.16$.
+
+\textbf{Loading.} A tensor is rebuilt as base plus delta. NeurStore can also load only the most significant 8 bits of each delta (``flexible loading''), which reads less data at the cost of a larger error, and it can compute on tensors without first rebuilding the whole model.
+
+\textbf{Evidence in the paper.} NeurStore is evaluated much more thoroughly than Bullion. On 800 models from Hugging Face (361\,GB) the paper reports a compression ratio of 1.38$\times$, against 1.32$\times$ for ELF, 1.18$\times$ for ZFP and 1.10$\times$ for ZSTD. It also reports that a threshold between 0.1 and 0.2 works best, that model accuracy is unchanged or nearly unchanged for tolerances below $10^{-5}$, and that flexible loading saves 8.4 bits per weight on average while more than 95\% of the tested models stay within a 1\% change in performance. It also reports higher save and load throughput than PostgresML and an ELF-based baseline.
+
+\subsection{Claims under test}
+
+Table~\ref{tab:claims} lists the published claims that our experiments address.
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{|p{0.6cm}|p{6.4cm}|p{6.1cm}|}
+\hline
+\textbf{No.} & \textbf{Published claim} & \textbf{Evidence in the paper} \\
+\hline
+\raggedright B1 & \raggedright Deleting 2\% of the rows of a file in place cuts data rewrite cost ``by up to a factor of 50''. & \raggedright One sentence; no experiment, data or page size is described. \tabularnewline
+\hline
+\raggedright B2 & \raggedright Parquet's metadata parsing time grows linearly with the number of columns (52\,ms at 10,000 columns); Bullion's stays below 2\,ms (1.2\,ms at 10,000). & \raggedright One figure with four column counts; hardware, Parquet reader and file contents are not described. \tabularnewline
+\hline
+\raggedright B3 & \raggedright The encoding for sparse features gives ``substantial storage savings''. & \raggedright A worked example; no measurement. \tabularnewline
+\hline
+\raggedright N1 & \raggedright NeurStore compresses better (1.38$\times$) than ELF (1.32$\times$), ZFP (1.18$\times$) and ZSTD (1.10$\times$). & \raggedright 800 models, 361\,GB. \tabularnewline
+\hline
+\raggedright N2 & \raggedright A threshold $\tau$ between 0.1 and 0.2 gives the best compression. & \raggedright 50 models fine-tuned from one BERT model. \tabularnewline
+\hline
+\raggedright N3 & \raggedright Accuracy does not change at the default tolerance and degrades only at tolerances above about $10^{-3}$. & \raggedright Three tasks, 52 models. \tabularnewline
+\hline
+\raggedright N4 & \raggedright Loading 8 bits of each delta saves 8.4 bits per weight and keeps more than 95\% of models within 1\%. & \raggedright 800 models for bits, 200 models for accuracy. \tabularnewline
+\hline
+\end{tabular}
+\caption{The published claims that we test. B = Bullion, N = NeurStore.}
+\label{tab:claims}
+\end{table}
+
+\subsection{Observations from close analysis of the papers}\label{sec:observations}
+
+Our own reading of the papers and the released code found several points that the papers leave open. They shaped the design of our experiments.
+
+\textbf{The factor of 50 equals 1 divided by 0.02.} This is the saving one gets if the amount of rewritten data is exactly proportional to the number of deleted rows. That can only hold if every rewritten page contains nothing but deleted rows. A page holds thousands of rows, and a row has a value in a different page for every column, so the real saving depends on where the deleted rows are. The paper does not discuss this. Experiment~1 measures it.
+
+\textbf{In-place updates need storage that can overwrite.} The paper names HDFS and Amazon S3 as the places where columnar files are commonly stored. To our knowledge, a file or object in these systems is normally appended to or replaced as a whole, not overwritten in part, so in-place deletion would need a storage layer that supports partial overwrites. The paper does not discuss this point, and we did not test it.
+
+\textbf{The dictionary is not cleaned.} The paper says the dictionary is not modified when values are deleted. If a dictionary holds values that identify a person, such as an account name, the value stays in the file after all rows that used it have been masked. Experiment~1 counts such values.
+
+\textbf{The printed NeurStore formula rounds down.} Equation~3 and Algorithm~1 of the NeurStore paper compute the stored value as $\lfloor \delta_i / (2p) \rfloor$ plus a zero point. Rounding down to a grid with step $2p$ gives an error of up to $2p$, not $p$, unless the decoder adds half a step, which the paper does not describe. The text next to the equation speaks of the ``closest quantized number'', which suggests rounding to nearest. The released code~\cite{neurstorecode} does something different again: it divides the range of the delta into $2^{\mathrm{nbit}}-1$ equal steps and rounds to nearest. Experiment~4 measures the error of all three variants.
+
+\textbf{The released code picks new base tensors at random.} The paper describes a fixed rule: a tensor becomes a new base when the range of its delta is larger than $\tau$. In the released code, the compressor instead computes a probability from the number of bits the delta would need and draws a random number, and the constant 0.16 is written directly into the code. Experiment~4 compares the two rules.
+
+\textbf{Small inconsistencies.} The NeurStore paper says its storage is 93\% of the ELF baseline's, while the reported ratios (1.32 and 1.38) give 96\%; the difference may come from system overhead that the ratios do not include. The description of the stored format mentions a ``4-bit scale'' and a ``4-bit zero-point'', while the released code stores both as 8-byte numbers.
+
+\section{Goals and Methodology}\label{sec:method}
+
+\subsection{Project goals}
+
+Our approved proposal set four goals. We repeat them here with the purpose of each.
+
+\textbf{Goal 1: Literature review.} Understand and explain the designs, claims and limits of both papers (Sections~\ref{sec:background} and~\ref{sec:analysis}).
+
+\textbf{Goal 2: Reproduce results at a smaller scale.} Test the claims in Table~\ref{tab:claims} with four experiments, and report published numbers and our numbers side by side. The purpose is to learn whether the claims hold outside the authors' own setup, and under which conditions.
+
+\textbf{Goal 3: Original extension.} The two papers meet at one point. Bullion proposes to store embeddings in fewer bits, with a fixed format per column, and stores every version of a column separately. NeurStore stores differences with an error bound and a flexible number of bits, but only for model weights. Embeddings are recomputed whenever a model is retrained, and after a small update most values change only slightly. Our extension applies NeurStore's method to this case: a new version of an embedding column is stored as an error-bounded difference from the previous version. Our hypothesis was that this needs fewer bytes than fixed lower-precision storage for the same maximum error and the same search quality. The purpose is to find out whether an idea from model storage improves an idea from columnar storage, and where it stops working.
+
+\textbf{Goal 4: Transparent reporting.} Label every number as published, reproduced or ours, and present as measured only the numbers that we measured ourselves.
+
+\subsection{Implementation overview}
+
+Table~\ref{tab:experiments} summarizes the experiments. All code is in the project folder, and Section~\ref{sec:artifacts} explains how to run it.
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{|p{0.8cm}|p{1.2cm}|p{5.5cm}|p{5.3cm}|}
+\hline
+\textbf{Exp.} & \textbf{Claims} & \textbf{Implementation} & \textbf{Data} \\
+\hline
+\raggedright 1 & \raggedright B1 & \raggedright Our own small columnar format with five encodings, in-place deletion, deletion vector and Merkle checksums; real file I/O with byte counters. & \raggedright Generated table: 4 million rows, 11 columns, sorted by user and time. \tabularnewline
+\hline
+\raggedright 2 & \raggedright B2 & \raggedright Real Parquet files written and parsed with the open-source hyparquet library~\cite{hyparquet}; our own flat footer for the same files. & \raggedright Generated files with 1,000 to 20,000 columns. \tabularnewline
+\hline
+\raggedright 3 & \raggedright B3 & \raggedright Our own implementation of the sliding-list encoding; ZSTD~1.5.5. & \raggedright Generated lists of ids that slide over time. \tabularnewline
+\hline
+\raggedright 4 & \raggedright N1--N4 & \raggedright The authors' compression classes, compiled without changes and run from our own driver program; our re-implementation in Python, checked against them. & \raggedright 144 small models that we trained and fine-tuned ourselves. \tabularnewline
+\hline
+\raggedright 5 & \raggedright ours & \raggedright Our own versioned storage for embeddings; our implementations of FP16, BF16 and FP8. & \raggedright Embeddings from a model that we retrain; generated embeddings. \tabularnewline
+\hline
+\end{tabular}
+\caption{Overview of the experiments.}
+\label{tab:experiments}
+\end{table}
+
+\textbf{Bullion (Experiments 1--3).} There is no public implementation of Bullion, and the paper does not describe the data or setup behind its measurements. We wrote our own implementations of the three mechanisms we test. They follow the descriptions and figures in the paper, but they are \emph{not} the authors' code, and details that the paper does not specify are our own choices. We state these choices with each experiment.
+
+\textbf{NeurStore (Experiment 4).} The authors' code is public~\cite{neurstorecode}. It is a PostgreSQL extension that also needs the ONNX Runtime library. Because this code was the riskiest part of our plan, we examined it before writing any experiment code; this showed early that the full system could not be built on our machine (Section~\ref{sec:changes}), and we planned the experiment around the parts that could. We compiled its compression classes (quantization, delta quantization, the HNSW index and the bit-width logic) without changing them. We call them from a small driver program of our own that takes the place of the PostgreSQL and ONNX layers. We also re-implemented the same logic in Python so that we could run many variations quickly; Section~\ref{sec:exp4} shows that the two implementations agree on every tensor.
+
+\textbf{Extension (Experiment 5).} All code is our own.
+
+\subsection{Scope, constraints and changes from the proposal}\label{sec:changes}
+
+The plan in our proposal (four experiments, our own implementation of the Bullion ideas, and an extension) was large for a group of four, so we kept each experiment to what tests a published claim directly. No experiment had to be dropped. What we left out was either impossible on our machine (running NeurStore as a database system and downloading real models, explained below) or extra work that would have added little evidence: a ZFP baseline, and Bullion's multimodal layout and cascading encodings, which were not part of the plan.
+
+The constraints of our machine and the resulting changes are collected here; later sections refer back to this list.
+
+\begin{itemize}
+\item \textbf{NeurStore was not run as a database system.} The proposal said we would run the authors' code on 20 to 50 fine-tuned models from Hugging Face. Two things prevented this. The machine we used for the experiments could not reach Hugging Face or the Python package index, so we could not download models or the tools to convert models. And NeurStore must be compiled as a PostgreSQL extension: our machine had a PostgreSQL server but not the development files needed to compile an extension, and the Docker service that the authors' build uses was not running. We therefore ran only the compression part of the authors' code, as described above, and we do not reproduce the paper's results on save and load throughput.
+\item \textbf{Our models are small.} Instead of Hugging Face models we trained 144 small networks on a public digits data set (Section~\ref{sec:exp4}). They take 156\,MB in total, against 361\,GB in the paper.
+\item \textbf{Replacement libraries.} PyArrow, PyTorch and the Python ZSTD package could not be installed. We used hyparquet, an independent open-source Parquet reader and writer in JavaScript, so the files are real Parquet files but the parsing times belong to this reader and not to the reader the Bullion authors used. Training uses our own small NumPy code, and ZSTD is called directly from the operating system's library.
+\item \textbf{The ELF and ZFP baselines.} We could not obtain the original ELF or ZFP code. We re-implemented the main idea of ELF as the NeurStore paper describes it, and we leave ZFP out.
+\item \textbf{Limited hardware.} Two cores, 8\,GB of memory and no GPU kept every experiment small (Section~\ref{sec:threats}). Each experiment script runs on its own and writes its own result files, so an interrupted run could be resumed per experiment.
+\end{itemize}
+
+\subsection{Environment and measurement rules}
+
+All experiments ran on one virtual machine with 2 cores of an Intel Xeon processor (2.1 to 2.3\,GHz), 8\,GB of memory and Linux 6.18. We used Python 3.13 with NumPy 2.5, pandas 3.0 and scikit-learn 1.9~\cite{sklearn}; Node.js 22 for Experiment~2; \texttt{g++} 13.3 for the NeurStore classes; and the ZSTD library version 1.5.5, the same version as in the NeurStore paper. No GPU was used.
+
+We follow these rules in all experiments.
+\begin{itemize}
+\item Every random choice uses a fixed seed, so a run can be repeated.
+\item Each measurement is repeated at least five times with different seeds. We report the median, and figures show the range as a shaded band where it is visible. Timing in Experiment~2 uses 41 runs after 10 warm-up runs.
+\item For storage we count bytes, which do not depend on the machine. We report time only where the claim is about time (Experiment~2), or as extra information.
+\item Every experiment checks its own correctness while it runs. For example, after each in-place deletion we read the file back, compare the remaining rows with the expected rows, and verify all checksums.
+\end{itemize}

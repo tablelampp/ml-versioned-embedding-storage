@@ -1,0 +1,226 @@
+{
+ "speakers": [
+  "Christian Rudziak",
+  "Connor Cassiotis",
+  "Yonas Asmelash",
+  "Eyad Sharafeldin"
+ ],
+ "slides": [
+  {
+   "number": 1,
+   "speaker": "Christian Rudziak",
+   "seconds": 10,
+   "section": "Introduction",
+   "title": "Database Storage for Machine Learning",
+   "script": "Hi everyone, we're Group 33. I'm Christian, presenting with Connor, Yonas and Eyad, and our project was about database storage for machine learning.",
+   "cue": "All four names are on the slide. Speak slowly here; it sets the pace."
+  },
+  {
+   "number": 2,
+   "speaker": "Christian Rudziak",
+   "seconds": 16,
+   "section": "Introduction",
+   "title": "Table of contents",
+   "script": "Our presentation has five parts. I'll be giving the introduction, Connor will cover Bullion's deletion, footer and list experiments, Yonas will address NeurStore, and Eyad will present our own extension on versioned embeddings and then wrap up with the conclusion.",
+   "cue": "Point through the five sections and the presenter names as you say them."
+  },
+  {
+   "number": 3,
+   "speaker": "Christian Rudziak",
+   "seconds": 1,
+   "section": "Introduction",
+   "title": "Introduction",
+   "script": "",
+   "cue": "Hold on this transition slide for about half a second to 1 second, then click straight through to the next slide as the speaker begins talking."
+  },
+  {
+   "number": 4,
+   "speaker": "Christian Rudziak",
+   "seconds": 55,
+   "section": "Introduction",
+   "title": "Machine learning strains today's storage",
+   "script": "To start with some background: Parquet is a widely used columnar file format originally built for analytics. However, machine learning stresses it in three ways. On the left is width: the Bullion paper describes training tables with ten to twenty thousand columns, where one training job reads less than ten percent of them. In the middle is deletion. Privacy laws like the GDPR, Europe's data-protection regulation, let users have their data erased, and since Parquet files aren't edited in place, that often means rewriting entire files, with the paper noting that TikTok rewrites hundreds of petabytes every month just for compliance. On the right is more of an opportunity for compression: model weights and embeddings come out of a noisy training process, so small rounding errors rarely change anything, and they can be stored in fewer bits.",
+   "cue": "Point at the three columns from left to right. Both figures are published, as the tags show."
+  },
+  {
+   "number": 5,
+   "speaker": "Christian Rudziak",
+   "seconds": 71,
+   "section": "Introduction",
+   "title": "Two papers, two answers",
+   "script": "We looked at two papers that tackle this from different directions. On the left is Bullion, by Liao et al. at CIDR 2025, a new columnar file format. We focused on four of its ideas: deleting rows in place instead of rewriting files, compact encoding for sliding lists of ids, a flat footer for very wide tables, and storing floats in sixteen or eight bits. It's a vision paper, though, so it reports only one measured figure and has no public code or data. On the right is NeurStore, by Xiang et al., published in PACMMOD, the SIGMOD journal, in 2025, which stores deep learning models inside PostgreSQL. It splits a model into tensors, its arrays of weights, finds a similar stored tensor through an HNSW nearest-neighbour index, and keeps only the difference with a bounded error, so models load without full decompression. Its published evidence is much stronger, with 800 models totalling 361 gigabytes, a compression ratio of 1.38, and public code. Both trade a small, controlled error for space, which is where our extension fits in.",
+   "cue": "Left card first, then the right card, including each evidence line. End on the sentence about the extension."
+  },
+  {
+   "number": 6,
+   "speaker": "Christian Rudziak",
+   "seconds": 61,
+   "section": "Introduction",
+   "title": "Our plan: four reproductions, one extension",
+   "script": "We split the project into the five experiments in this table. The first three test Bullion, and since there's no Bullion code, we built them ourselves: a columnar format with five encodings and real file I/O for deletion, real Parquet files against our own flat footer, and our own list encoder compared with ZSTD, a standard general-purpose compressor. Experiment four is NeurStore, which is actually where we started, because a real system was the riskiest thing to reproduce. We compiled the authors' compression code, checked our Python version against it, and trained 144 models ourselves, since the paper's models weren't downloadable. Experiment five is our own extension, on embeddings from a retrained model. From here on, every number carries a tag: published means it's from a paper, reproduced means we measured it to test a claim, and ours means it comes from our extension or analysis. Connor's going to start with Bullion.",
+   "cue": "Go down the table row by row, then point at the three tags at the bottom. Click to slide 7 as you say the hand-over sentence to Connor."
+  },
+  {
+   "number": 7,
+   "speaker": "Connor Cassiotis",
+   "seconds": 2,
+   "section": "Bullion",
+   "title": "Bullion",
+   "script": "Thanks, Christian.",
+   "cue": "Connor: say the greeting on this slide, hold for about half a second, then click to slide 8 and keep talking."
+  },
+  {
+   "number": 8,
+   "speaker": "Connor Cassiotis",
+   "seconds": 43,
+   "section": "Bullion",
+   "title": "Bullion deletes rows in place",
+   "script": "To test Bullion, we first looked at how deletion actually works. Today, on the left, removing one user's rows means reading and writing every page again. Bullion, on the other hand, overwrites the deleted values in place and rewrites only the pages that hold them, plus a deletion vector and checksums. The published claim is up to fifty times less rewrite I/O when two percent of rows are deleted. What caught our attention is that fifty is exactly one over two percent, which only works if the rewritten pages hold nothing but deleted rows. But a page holds thousands of rows, so when is that actually true?",
+   "cue": "Continue straight from the greeting on slide 7. Left diagram, then right diagram, then the published claim and the question box. Pause after the question."
+  },
+  {
+   "number": 9,
+   "speaker": "Connor Cassiotis",
+   "seconds": 77,
+   "section": "Bullion",
+   "title": "Deletion: 50x only for neighbouring rows",
+   "script": "To find out, we built our own columnar format with the paper's five encodings, filled it with four million generated rows sorted by user and time, and deleted two percent of them in three patterns. Those are the groups on the horizontal axis, with a bar for each page size, and the vertical axis is how many times less data we rewrite than a full rewrite. On the left, one contiguous block on small four-kilobyte pages gives 48.5, essentially the published fifty, but only 6.6 with one-megabyte pages. The middle group is the case the paper actually cares about: deleting whole users. Each user's fifty or so rows do sit together, but a page holds over a thousand values, and the roughly sixteen hundred deleted users are spread evenly over the file, so more than half of the small pages still contain someone's rows. That gives 1.7, and 1.0 with larger pages, which is no saving at all. Random rows, on the right, give 1.0 every time. So fifty is an upper limit, reached only when the deleted rows fill whole pages. And with dictionary encoding, deleted values can stay behind in the dictionary.",
+   "cue": "Name both axes first, then the left group, the middle group and the right group."
+  },
+  {
+   "number": 10,
+   "speaker": "Connor Cassiotis",
+   "seconds": 56,
+   "section": "Bullion",
+   "title": "A flat footer finds a column 500x faster",
+   "script": "Beyond deletion, very wide tables create a second bottleneck. Before a Parquet reader can fetch even one column, it has to decode the whole footer, which is nested, variable-length metadata with an entry for every column in every row group, so it can only be parsed from the start. A flat footer uses fixed-size records instead, so a reader can binary-search straight to a column. We tested real Parquet files with one to twenty thousand columns. The horizontal axis is the number of columns, and the vertical axis the lookup time in milliseconds, on a log scale. At ten thousand columns, the Parquet footer takes 46 milliseconds, close to the published 52, and it grows with every column. Our flat footer needs about 0.09 milliseconds, roughly five hundred times faster, against 1.2 published for Bullion's own, so this claim reproduced cleanly.",
+   "cue": "Name both axes and the logarithmic scale before reading any values."
+  },
+  {
+   "number": 11,
+   "speaker": "Connor Cassiotis",
+   "seconds": 50,
+   "section": "Bullion",
+   "title": "Sliding lists: ZSTD already does most of it",
+   "script": "Bullion's third idea targets repetitive lists of ids, like the last 256 ads a user clicked. Each row's list gains one new id, so Bullion stores only that. The paper promises substantial savings without giving a number. The horizontal axis shows three ways to store the lists, and the vertical axis is the size reduction against plain 64-bit ids. Bullion's encoding alone gives about 38 times. But plain lists compressed with ZSTD already reach 81, because ZSTD's match finder sees that each list repeats almost all of the previous one and stores it as a back-reference. Both together reach 93, so Bullion's extra gain is only 1.14 times. That's substantial against raw lists, but small once the lists are compressed. Yonas will take it from here.",
+   "cue": "Name both axes, walk across the bars, then the two notes. Click to slide 12 as you say the hand-over sentence to Yonas."
+  },
+  {
+   "number": 12,
+   "speaker": "Yonas Asmelash",
+   "seconds": 2,
+   "section": "NeurStore",
+   "title": "NeurStore",
+   "script": "Thanks, Connor.",
+   "cue": "Yonas: say the greeting on this slide, hold for about half a second, then click to slide 13 and keep talking."
+  },
+  {
+   "number": 13,
+   "speaker": "Yonas Asmelash",
+   "seconds": 57,
+   "section": "NeurStore",
+   "title": "NeurStore stores a model as differences",
+   "script": "NeurStore saves a model one tensor at a time, left to right on the diagram. Each new tensor goes to the HNSW index, which finds the nearest base tensor already stored, and NeurStore subtracts the two to get a delta. If the delta's range is within a threshold, 0.16 by default, it keeps that base and quantizes the delta, meaning it rounds it to just enough bits to keep the error within the tolerance. If not, the tensor becomes a new base. Bases are kept in only 8 bits, which keeps them compact, so even a new base gets a delta against its own 8-bit copy to bring it back within the tolerance. We compiled the authors' code, and our Python version made the same decision on all 864 tensors, across 144 small models we trained: some unrelated, some fine-tuned in families.",
+   "cue": "Continue straight from the greeting on slide 12. Follow the diagram from left to right, including the new-base branch at the bottom, then the two numbers on the right."
+  },
+  {
+   "number": 14,
+   "speaker": "Yonas Asmelash",
+   "seconds": 84,
+   "section": "NeurStore",
+   "title": "Compression gains come from related models",
+   "script": "This is probably the most interesting result we got. The horizontal axis shows three methods and the vertical axis the compression ratio, original size over stored size. And to differentiate, the grey bars are published, whereas the blue bars are what we reproduced. On the two baselines we agree closely. ZSTD gives 1.08 against the paper's 1.10, and ELF, an earlier lossless floating-point baseline, gives 1.33 against 1.32. For NeurStore itself, though, we get 1.62, well above the published 1.38. The methods rank in the same order, so the claim reproduces, but why is ours higher? Two thirds of our models belong to fine-tuned families, and the callouts on the right, our own analysis, test exactly that. From the top: with no related models, NeurStore drops to 1.38, about the same as ELF, since an unrelated model costs about 23 bits per weight against ELF's 24. With only fine-tuned families, it reaches 1.76. So the advantage really comes from related models. And at the bottom, something we found ourselves: storing an exact copy of a model that's already stored still costs about 15 bits per weight. That follows from the 8-bit bases: an identical tensor still needs its delta to get back within the tolerance, and a simple equality check would avoid storing it.",
+   "cue": "Longest slide. Axes and bar colours first, then the three callouts on the right from top to bottom."
+  },
+  {
+   "number": 15,
+   "speaker": "Yonas Asmelash",
+   "seconds": 76,
+   "section": "NeurStore",
+   "title": "Accuracy holds; the printed formula does not",
+   "script": "We also checked three more claims, one per column. On the left is accuracy, which we reproduced: up to a tolerance of ten to the minus five, not one of our 144 models changed a single prediction, and accuracy only drops clearly around five times ten to the minus three, in line with the paper. In the middle, also reproduced, is flexible loading, where a reader fetches only the top 8 bits of each delta. We skip 9.3 bits per weight against the paper's 8.4, and all our models stay within one percent. On the right is something of our own that the paper doesn't mention. The quantization formula printed in the paper rounds down, and when we implemented it as printed, the error was twice the promised tolerance, because rounding down can be off by a whole step, while rounding to the nearest value is off by at most half a step. The released code does round to nearest, and keeps the error within the bound at the default setting. So the system itself is fine; it's the printed formula that's off. Eyad will now walk you through our extension.",
+   "cue": "Left, middle and right column in order, including the paper line under each. Click to slide 16 as you say the hand-over sentence to Eyad."
+  },
+  {
+   "number": 16,
+   "speaker": "Eyad Sharafeldin",
+   "seconds": 2,
+   "section": "Extension",
+   "title": "Our extension",
+   "script": "Thanks, Yonas.",
+   "cue": "Eyad: say the greeting on this slide, hold for about half a second, then click to slide 17 and keep talking."
+  },
+  {
+   "number": 17,
+   "speaker": "Eyad Sharafeldin",
+   "seconds": 45,
+   "section": "Extension",
+   "title": "Our extension: store versions as differences",
+   "script": "Our extension brings the two papers together. Bullion stores embeddings, the vectors that represent items or users, in fewer bits, such as 16-bit floats, or FP16, but keeps every version separately, while NeurStore's error-bounded differences only cover model weights. Embeddings change only a little when a model is retrained, so we store each version as a difference from the previous one: in the diagram, the reddish blocks are full copies and the blue ones deltas. Crucially, each delta is taken against the version a reader will actually decode, so errors don't pile up. We expected this to need fewer bits than FP16 at the same accuracy, as long as the model is only retrained.",
+   "cue": "Continue straight from the greeting on slide 16. Point at the full copies and the deltas in the diagram, then the three lines on the right."
+  },
+  {
+   "number": 18,
+   "speaker": "Eyad Sharafeldin",
+   "seconds": 70,
+   "section": "Extension",
+   "title": "Fewer than half the bits of FP16",
+   "script": "We trained a small model, retrained it by different amounts, and stored each version of its embeddings. The horizontal axis shows how much the model was retrained and the vertical axis the bits per value, with every method matched to FP16's accuracy: the same average error and a smaller maximum error. FP16 needs 16 bits, or 14.4 with ZSTD. Simple quantization without differences needs 13, which matters: only the step from 16 to 13 comes from quantizing, and everything below that comes from storing differences. Our method, the teal bars, needs 7.1 bits after light retraining, 9.3 after medium and 10.8 after heavy, 56 percent less than FP16 in the light case. Recall at ten, the share of the ten true nearest neighbours a search still finds, is 99.8 percent against 99.7 for FP16. Finally, the rightmost group shows where delta compression breaks down: if you retrain a model from scratch, the new embedding space no longer lines up with the old one, so the difference costs at least as many bits as a fresh full copy.",
+   "cue": "Name both axes and the teal bars. Point at the last group when you reach the limit."
+  },
+  {
+   "number": 19,
+   "speaker": "Eyad Sharafeldin",
+   "seconds": 43,
+   "section": "Extension",
+   "title": "Where it stops and what it costs",
+   "script": "However, there are two catches. The left chart plots the relative L2 change between consecutive versions against bits per stored value. Each time the change doubles, the range of the deltas doubles, and keeping the same rounding step takes one more bit, so by one hundred percent change the advantage is gone. On the right is the price of read amplification: reading a version means decoding every version back to the last full copy. With a full copy every four versions we store 8.9 bits on average, but the worst-placed read costs 35 bits per value, more than FP16. So this suits versions that are kept but rarely read.",
+   "cue": "Name the left chart's axes first, then the two numbers on the right."
+  },
+  {
+   "number": 20,
+   "speaker": "Eyad Sharafeldin",
+   "seconds": 1,
+   "section": "Conclusion",
+   "title": "Conclusion",
+   "script": "",
+   "cue": "Hold on this transition slide for about half a second to 1 second, then click straight through to the next slide as the speaker begins talking."
+  },
+  {
+   "number": 21,
+   "speaker": "Eyad Sharafeldin",
+   "seconds": 41,
+   "section": "Conclusion",
+   "title": "Challenges and limits",
+   "script": "To wrap up, our biggest challenge was that Bullion has no public code or data, so we implemented a vision paper ourselves and ran it on generated data. Those results test the mechanisms, not Bullion's production numbers. For NeurStore we couldn't run the database or get real models, so we checked our Python version against the authors' code and trained 144 small models, varying how many are related. For the embeddings, matching only FP16's maximum error, as our proposal said, favoured our method, so we matched its average error as well. We didn't drop any experiment, but these are small-scale trends, not production values.",
+   "cue": "Top left, top right, bottom left, bottom right, then the line at the bottom. Details are in the report."
+  },
+  {
+   "number": 22,
+   "speaker": "Eyad Sharafeldin",
+   "seconds": 21,
+   "section": "Conclusion",
+   "title": "What we learned",
+   "script": "Overall, both papers' ideas hold up, each under a condition the papers don't state: deletion depends on where the deleted rows are, list encoding on what you compare with, and NeurStore on how related the models are. Our extension needs small changes and rare reads, and saves up to 56 percent over FP16.",
+   "cue": "Gesture across the four takeaways from left to right; the fourth gives the condition for our extension."
+  },
+  {
+   "number": 23,
+   "speaker": "Eyad Sharafeldin",
+   "seconds": 7,
+   "section": "Conclusion",
+   "title": "References",
+   "script": "Our work builds on these two papers, plus open-source tools like Parquet, ZSTD and the released NeurStore code.",
+   "cue": "One sentence while the references are on screen, then move to the closing slide."
+  },
+  {
+   "number": 24,
+   "speaker": "Eyad Sharafeldin",
+   "seconds": 9,
+   "section": "Conclusion",
+   "title": "Thanks!",
+   "script": "That was our presentation on database storage for machine learning. Thanks for listening, and we're more than happy to take any questions.",
+   "cue": "Look at the camera for the closing sentence."
+  }
+ ]
+}

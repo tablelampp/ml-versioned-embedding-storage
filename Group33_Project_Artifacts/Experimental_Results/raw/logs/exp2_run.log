@@ -1,0 +1,25 @@
+cols  1000 rg 1 stats on : Parquet footer 110 kB, total 2.50 ms (parse 2.45) | flat footer 51 kB, total 0.016 ms
+cols  2000 rg 1 stats on : Parquet footer 222 kB, total 7.03 ms (parse 6.93) | flat footer 102 kB, total 0.115 ms
+cols  5000 rg 1 stats on : Parquet footer 558 kB, total 23.88 ms (parse 23.53) | flat footer 255 kB, total 0.042 ms
+cols 10000 rg 1 stats on : Parquet footer 1119 kB, total 46.23 ms (parse 45.77) | flat footer 510 kB, total 0.091 ms
+cols 15000 rg 1 stats on : Parquet footer 1680 kB, total 72.08 ms (parse 71.36) | flat footer 765 kB, total 0.190 ms
+cols 20000 rg 1 stats on : Parquet footer 2241 kB, total 102.20 ms (parse 100.56) | flat footer 1020 kB, total 0.217 ms
+cols  1000 rg 4 stats on : Parquet footer 359 kB, total 17.39 ms (parse 17.19) | flat footer 99 kB, total 0.024 ms
+cols  2000 rg 4 stats on : Parquet footer 720 kB, total 34.09 ms (parse 33.72) | flat footer 198 kB, total 0.037 ms
+cols  5000 rg 4 stats on : Parquet footer 1804 kB, total 98.76 ms (parse 97.86) | flat footer 495 kB, total 0.110 ms
+cols 10000 rg 4 stats on : Parquet footer 3611 kB, total 177.02 ms (parse 175.69) | flat footer 990 kB, total 0.210 ms
+cols 15000 rg 4 stats on : Parquet footer 5418 kB, total 286.69 ms (parse 283.83) | flat footer 1485 kB, total 0.279 ms
+cols 20000 rg 4 stats on : Parquet footer 7225 kB, total 383.93 ms (parse 381.54) | flat footer 1980 kB, total 0.458 ms
+cols  1000 rg 1 stats off: Parquet footer 78 kB, total 1.64 ms (parse 1.56) | flat footer 51 kB, total 0.017 ms
+cols  2000 rg 1 stats off: Parquet footer 158 kB, total 4.49 ms (parse 4.37) | flat footer 102 kB, total 0.027 ms
+cols  5000 rg 1 stats off: Parquet footer 398 kB, total 15.85 ms (parse 15.65) | flat footer 255 kB, total 0.067 ms
+cols 10000 rg 1 stats off: Parquet footer 798 kB, total 31.98 ms (parse 31.59) | flat footer 510 kB, total 0.089 ms
+cols 15000 rg 1 stats off: Parquet footer 1199 kB, total 48.57 ms (parse 48.01) | flat footer 765 kB, total 0.174 ms
+cols 20000 rg 1 stats off: Parquet footer 1599 kB, total 65.60 ms (parse 64.92) | flat footer 1020 kB, total 0.202 ms
+cols  1000 rg 4 stats off: Parquet footer 231 kB, total 8.52 ms (parse 8.34) | flat footer 99 kB, total 0.020 ms
+cols  2000 rg 4 stats off: Parquet footer 464 kB, total 20.35 ms (parse 20.14) | flat footer 198 kB, total 0.038 ms
+cols  5000 rg 4 stats off: Parquet footer 1163 kB, total 53.50 ms (parse 53.12) | flat footer 495 kB, total 0.083 ms
+cols 10000 rg 4 stats off: Parquet footer 2329 kB, total 108.71 ms (parse 107.83) | flat footer 990 kB, total 0.200 ms
+cols 15000 rg 4 stats off: Parquet footer 3494 kB, total 173.90 ms (parse 172.58) | flat footer 1485 kB, total 0.262 ms
+cols 20000 rg 4 stats off: Parquet footer 4660 kB, total 231.98 ms (parse 230.36) | flat footer 1980 kB, total 0.462 ms
+wrote exp2_metadata_runs.csv (1968 rows)
