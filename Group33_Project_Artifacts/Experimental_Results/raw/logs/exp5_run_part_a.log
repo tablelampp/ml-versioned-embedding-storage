@@ -1,9 +1,0 @@
-light    change 0.0229 | vs FP16 (16 bits, recall 0.9970): FP16+ZSTD 14.41 | UQ 12.00 | UQ+ZSTD 12.00 | DQ 7.00 | DQ+ZSTD 5.56 bits (recall 0.9951)  [192s]
-medium   change 0.0475 | vs FP16 (16 bits, recall 0.9970): FP16+ZSTD 14.40 | UQ 12.00 | UQ+ZSTD 12.00 | DQ 8.00 | DQ+ZSTD 6.66 bits (recall 0.9949)  [388s]
-heavy    change 0.0979 | vs FP16 (16 bits, recall 0.9970): FP16+ZSTD 14.42 | UQ 12.00 | UQ+ZSTD 12.00 | DQ 9.00 | DQ+ZSTD 9.00 bits (recall 0.9954)  [587s]
-retrain  change 1.2200 | vs FP16 (16 bits, recall 0.9969): FP16+ZSTD 14.37 | UQ 12.00 | UQ+ZSTD 12.00 | DQ 12.25 | DQ+ZSTD 12.25 bits (recall 0.9948)  [792s]
-wrote Experimental_Results/raw/exp5_retrained_embeddings.csv (4800 rows)
-wrote Experimental_Results/raw/exp5_drift_of_regimes.csv (160 rows)
-change 0.001 vs FP16: UQ 11.68 | DQ 2.00 | DQ+ZSTD 1.59 bits per value
-change 0.003 vs FP16: UQ 11.60 | DQ 3.10 | DQ+ZSTD 2.48 bits per value
-change 0.010 vs FP16: UQ 11.64 | DQ 5.00 | DQ+ZSTD 3.77 bits per value
